@@ -2,18 +2,18 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **[繁體中文](README.zh-TW.md)**
 
-在 Minecraft **26.3（Wilderness Bound）** 上重現終界「星環 / 環形虛空」地形 bug（[MC-159283](https://bugs.mojang.com/browse/MC/issues/MC-159283)）的 Fabric mod。
+在 Minecraft **26.4（Deep Freeze）** 上重現終界「星環 / 環形虛空」地形 bug（[MC-159283](https://bugs.mojang.com/browse/MC/issues/MC-159283)）的 Fabric mod。
 
-- 目標版本：Minecraft 26.3
-- 載入器：Fabric Loader 0.19.5+
+- 目標版本：Minecraft 26.4
+- 載入器：Fabric Loader 0.20.1+
 - Java：25+
-- 產物：`ender-ring-restorer/build/libs/ender-ring-restorer-0.1.0+mc26.3.jar`
+- 產物：`ender-ring-restorer/build/libs/ender-ring-restorer-0.1.0+mc26.4.jar`
 
 ---
 
 ## 1. 現象
 
-自 1.14.4 / 19w36a 起，終界（The End）在距離原點約 **370,720 格**以外的地方開始出現**同心圓環狀的虛空帶**：一圈陸地、一圈虛空交替出現，環間距隨半徑增大而逐漸縮小。26.3 版本該 bug 被**意外修復**（修復方式見第 3 節），且官方並未把它當成「特性」恢復。本 mod 用**原本的程式錯誤**把它重新帶回來。
+自 1.14.4 / 19w36a 起，終界（The End）在距離原點約 **370,720 格**以外的地方開始出現**同心圓環狀的虛空帶**：一圈陸地、一圈虛空交替出現，環間距隨半徑增大而逐漸縮小。26.3 版本該 bug 被**意外修復**（修復方式見第 3 節），26.4 依舊保持修復狀態。本 mod 用**原本的程式錯誤**把它重新帶回來。
 
 ## 2. 成因
 
@@ -104,23 +104,33 @@ r_end(k)   = 8 · √((k+1)·2³²)
 
 ## 5. 工作原理（Mixin 細節）
 
-`DistanceToPointFunctionSamplerMixin` 注入
+兩個 Mixin 協同運作：第一個還原原本的 int 溢位，第二個讓環帶在替換終界地形的資料包下依然生效。
+
+### 5.1 `DistanceToPointFunctionSamplerMixin` —— 還原原本的錯誤
+
+注入
 `net.minecraft.world.level.levelgen.densityfunction.generator.DistanceToPointFunction$Sampler#sampleValue`：
 
 ```java
 if (metric != EUCLIDEAN || x != 0 || y != 0 || z != 0) return;  // 僅命中 end/islands 的主島項
-int sectionX = blockX / 8;
-int sectionZ = blockZ / 8;
-if (sectionX * sectionX + sectionZ * sectionZ < 0) {           // 還原 int 溢位
+if (EndRing.isVoid(blockX, blockZ)) {                          // 還原 int 溢位
     cir.setReturnValue(Float.NaN);
 }
 ```
 
-不溢位時原樣返回 26.3 的真實距離，因此**非環帶區域與 26.3 表現完全一致**。
+`EndRing.isVoid` 是共用的環帶判定：
 
-### 為什麼注入主島項，而不是 `end_outer_islands`？
+```java
+int sectionX = blockX / 8;
+int sectionZ = blockZ / 8;
+return sectionX * sectionX + sectionZ * sectionZ < 0;
+```
 
-26.3 的結構是 `max(主島項, end_outer_islands)`，而 `MaxSampler` 的兩條取樣路徑對 NaN 的處理不同：
+不溢位時原樣返回 26.4 的真實距離，因此**非環帶區域與 26.4 原版表現完全一致**。
+
+#### 為什麼注入主島項，而不是 `end_outer_islands`？
+
+26.3+ 的結構是 `max(主島項, end_outer_islands)`，而 `MaxSampler` 的兩條取樣路徑對 NaN 的處理不同：
 
 - **純量路徑** `sampleValue`：用 `Math.max`，NaN 會傳播；
 - **批次路徑** `sampleVolume`（世界生成實際走的路徑，配合 `interpolated` 使用）：先把**左側**寫入輸出緩衝，再用 `if (right > left)` 決定是否覆蓋。`NaN` 參與比較恆為 `false`，所以：
@@ -130,12 +140,66 @@ if (sectionX * sectionX + sectionZ * sectionZ < 0) {           // 還原 int 溢
 
 所以必須讓**主島項**（`max` 的左側）變 NaN。若注入 `end_outer_islands`，NaN 會在批次路徑裡被吃掉，環帶根本不會出現。
 
-NaN 之後會依次穿過 `sub / clamp / slice / mul / max / add / lerp / blend_density / squeeze` 等運算子，這些運算子全部保持 NaN（已逐類核對 26.3 反編譯位元碼），最終 `final_density = NaN`，判定為空氣。
+NaN 之後會依次穿過 `sub / clamp / slice / mul / max / add / lerp / blend_density / squeeze` 等運算子，這些運算子全部保持 NaN（已逐類核對 26.4 反編譯位元碼），最終 `final_density = NaN`，判定為空氣。
+
+### 5.2 `RandomStateMixin` —— 讓環帶免疫資料包
+
+5.1 只在**原版** `minecraft:end/islands` 真正被求值時才生效。像 **Nullscape** 這類地形資料包會整套替換終界的 noise router，原版函數根本不會被取樣，5.1 直接靜默——環帶消失。
+
+修法是掛在「所有密度函數編譯的唯一漏斗」上，無論資料包描述出什麼樣的 router 都繞不開：
+
+```
+NoiseBasedChunkGenerator.doFill
+  → noiseChunk.cachingSamplers()                     // = RandomState.samplersWithContext(context)
+      .get(settings.value().noiseRouter().finalDensity())
+  → RandomState$2.get(function)                      // 匿名 DensitySamplerSet
+  → RandomState.getSampler(function)                 // ← 唯一漏斗，也是注入點
+  → DensityFunctionCompiler.getSampler(function)
+```
+
+`RandomStateMixin` 注入 `RandomState#getSampler` 的 **RETURN**，當被請求的函數正是 router 的 `finalDensity` 時，換成一個快取好的 `RingVoidSampler`，把編譯產物包一層：
+
+```java
+if (function != this.router.finalDensity()) return;
+cir.setReturnValue(this.enderRingRestorer$ringSampler);
+```
+
+`RingVoidSampler` 先代理真實取樣，再把所有環帶儲存格覆寫成 `NaN`：
+
+```java
+@Override
+public void sampleVolume(SamplerContext context, DensityBuffer buffer, DensityVolume volume) {
+    this.delegate.sampleVolume(context, buffer, volume);
+    // 對每個 (blockX, blockZ) 落在環帶內的儲存格：buffer.set(index, Float.NaN)
+}
+```
+
+兩個入口都涵蓋：`sampleVolume` 負責批次填充，`sampleValue` 負責純量查詢（高度圖、基礎柱、`NoiseSpawnFinder`）。預設 `bind` 產出的 `DensitySampler.Bound` 會原樣回呼這兩個方法，所以包裝器一定在鏈路上。
+
+**為什麼恆等判斷是安全的。** `doFill` 取的是 `settings.value().noiseRouter().finalDensity()`，而 Mixin 比對的是 `RandomState.router.finalDensity()`。兩者是同一個物件：`ChunkMap` 用 `RandomState.create(noiseRegistry, seed, noiseBasedChunkGenerator.generatorSettings().value())` 建狀態，`RandomState.create` 又原樣保存 `settings.noiseRouter()`。資料包可以把整個 router 換掉，但只要兩側讀的是同一個 `NoiseGeneratorSettings` 實例，判斷就成立。
+
+### 5.3 為什麼 `NaN` 最終變成空氣
+
+`doFill` 自己並不比較密度，而是交給含水層：
+
+```java
+BlockState state = aquifer.computeSubstance(blockX, blockY, blockZ, (double) density);
+if (state == null) state = settings.value().defaultBlock();   // 終界石
+```
+
+終界沒有含水層設定，走的是 `Aquifer.createDisabled`，其 `computeSubstance` 為：
+
+```java
+if (density > 0.0) return null;                    // 實心 → 預設方塊
+return fluidPicker.computeFluid(x, y, z).at(y);    // 終界流體拾取器返回空氣
+```
+
+`NaN > 0.0` 為 `false`，於是落到流體拾取器，返回**空氣**——正是原本溢位所產生的結果。（已核對 26.4 位元碼：`dcmpl` 把 NaN 當作 `-1`，因此走 `ifle` 分支；基於雜訊的含水層行為一致。）
 
 ## 6. 安裝
 
-1. 安裝 **Fabric Loader 0.19.5+**（Minecraft 26.3）與 **Java 25**。
-2. 把 `ender-ring-restorer-0.1.0+mc26.3.jar` 放進 `.minecraft/mods/`。
+1. 安裝 **Fabric Loader 0.20.1+**（Minecraft 26.4）與 **Java 25**。
+2. 把 `ender-ring-restorer-0.1.0+mc26.4.jar` 放進 `.minecraft/mods/`。
 3. 啟動遊戲。日誌出現 `Ender Ring Restorer loaded ...` 即成功。
 
 ## 7. 使用與驗證
@@ -170,7 +234,7 @@ NaN 之後會依次穿過 `sub / clamp / slice / mul / max / add / lerp / blend_
 開箱即用，受限網路下也可直接建置：
 
 - `settings.gradle` 把 Mojang 的資源與函式庫 CDN（`resources.download.minecraft.net`、`libraries.minecraft.net`）重定向到 BMCLAPI 映像站，在官方位址被封鎖時仍可存取。
-- `build.gradle` 把該映像站限制為僅提供 `com.mojang` 產物，其餘第三方 Minecraft 函式庫全部走 Maven Central（並以阿里雲映像站作為回退）。這是必要的：該映像站在批次下載 jar 時不穩定，而 Loom 又把它排在 Maven Central 之前。
+- `build.gradle` 把該映像站限制為僅提供 Mojang 自家產物（`com.mojang`，以及 `org.lwjgl`、`at.yawk.lz4`、`net.java.dev.jna` 的 `-mojang` 版本），其餘第三方 Minecraft 函式庫全部走 Maven Central（並以阿里雲映像站作為回退）。這是必要的：該映像站在批次下載 jar 時不穩定，而 Loom 又把它排在 Maven Central 之前。
 
 若要強制使用官方 Mojang CDN，可加 `-PuseOfficialCdn`：
 
@@ -178,14 +242,32 @@ NaN 之後會依次穿過 `sub / clamp / slice / mul / max / add / lerp / blend_
 ./gradlew build -PuseOfficialCdn
 ```
 
-本次交付的 jar 即在受限網路下用 JDK 25 的 `javac` 手動編譯並封裝得到（26.3 不再發布混淆 jar，因此**不需要對應與 refmap**，Mixin 直接用字面名比對即可）。
+26.3+ 不再發布混淆 jar，因此**不需要對應與 refmap**，Mixin 直接用字面名比對即可。建置已在 JDK 25 上用 `./gradlew build` 驗證通過。
+
+### 26.4 移植說明
+
+26.4 專案採用 Fabric 在 [26.4 公告](https://fabricmc.net/2026/12/08/264.html) 中推薦的工具鏈：**Loom 1.19.7**、**Gradle 9.8.0**、**Fabric Loader 0.20.1**。26.4 面向 mod 開發者的變更集中在渲染、流體、用戶端註冊表、指令、方塊音效與發射器行為；世界生成方面唯一的變更是為舊區塊下方補生成硫磺洞與冰洞，密度函數管線沒有變動：
+
+- `DistanceToPointFunction$Sampler` 的 `x / y / z / metric` 欄位與 `sampleValue` 仍在，
+- `RandomState#getSampler` 仍回傳編譯後的 `DensitySampler`，
+- `DensitySampler` / `DensityBuffer` / `DensityVolume` / `SamplerContext` 的簽章保持不變。
+
+因此兩個注入點原樣沿用，只調整了工具鏈、`minecraft` / `fabricloader` 的依賴範圍以及一條倉庫規則。上述結論均用 `javap` 針對 26.4 的 jar 重新核對，而非憑假設。
+
+#### 26.4 的 Mojang 定製包與倉庫規則
+
+26.4 使用了 Mojang 定製的 `-mojang` 版本 LWJGL（`3.4.3-mojang`）、lz4-java 與 JNA。這些產物只發布在 Mojang 的函式庫倉庫，Maven Central 上並不存在，因此 `build.gradle` 在（鏡像後的）Mojang 倉庫上放行了 `org.lwjgl`、`at.yawk.lz4` 和 `net.java.dev.jna`。其餘第三方函式庫仍全部走 Maven Central，保留了當初限制該倉庫的初衷。
 
 ### 目錄結構
 
 ```
 src/main/java/dev/enderring/restorer/
-├── EnderRingRestorer.java                       # ModInitializer，僅列印載入日誌
-└── mixin/DistanceToPointFunctionSamplerMixin.java  # 核心：還原 int 溢位 → NaN
+├── EnderRingRestorer.java                        # ModInitializer，僅列印載入日誌
+├── EndRing.java                                  # 共用環帶判定（int 溢位）
+├── RingVoidSampler.java                          # 包裝 final_density，把環帶強制為 NaN
+└── mixin/
+    ├── DistanceToPointFunctionSamplerMixin.java  # 在原版 end/islands 上還原 int 溢位
+    └── RandomStateMixin.java                     # 在 RandomState#getSampler 處免疫資料包
 src/main/resources/
 ├── fabric.mod.json
 ├── ender-ring-restorer.mixins.json
@@ -194,9 +276,10 @@ src/main/resources/
 
 ## 9. 相容性與注意事項
 
-- 僅影響 `end/islands.json` 中「原點 + 歐幾里得」的 `distance_to_point`；經全量掃描，26.3 原版**只有這一處**使用該函數，因此效果嚴格限定在終界。
+- 第一層只影響 `end/islands.json` 中「原點 + 歐幾里得」的 `distance_to_point`（26.3+ 原版只有這一處使用）；第二層直接作用於終界最終的 `final_density`。兩者都只在終界維度生效。
+- **相容改寫終界地形的資料包**（如 Nullscape）：環帶在 `RandomState#getSampler` 處切開，無論資料包把 noise router 換成什麼，環帶照常出現。但資料包後續追加的地表規則 / 地物不在本 mod 影響範圍內。
 - 需要 Java 25；低於 26.3 的版本本身就是壞的，無需本 mod。
-- 與其他修改終界地形生成的 mod / 資料包可能衝突（取決於是否也改寫 `end/islands`）。
+- 與其他修改終界地形生成的 mod 可能衝突（取決於其注入點是否與本 mod 重合）。
 - 屬於「還原 bug」性質，會顯著改變遠距離終界地形，請勿用於正常存檔。
 
 ## 10. 參考
@@ -204,4 +287,5 @@ src/main/resources/
 - [終界星環地形成因（知乎）](https://zhuanlan.zhihu.com/p/1933391363480752876)
 - [MC-159283](https://bugs.mojang.com/browse/MC/issues/MC-159283)
 - [End Void Rings – MCDF Wiki](https://mcdf.wiki.gg/wiki/Java_Edition:End_Void_Rings)
-- [Fabric for Minecraft 26.3](https://fabricmc.net/2026/09/15/263.html)
+- [Fabric for Minecraft 26.4](https://fabricmc.net/2026/12/08/264.html)
+- [Minecraft: Java Edition 26.4](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4)

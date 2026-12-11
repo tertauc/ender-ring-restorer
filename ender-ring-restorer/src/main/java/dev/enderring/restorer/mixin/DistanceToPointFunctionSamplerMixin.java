@@ -1,5 +1,6 @@
 package dev.enderring.restorer.mixin;
 
+import dev.enderring.restorer.EndRing;
 import net.minecraft.world.level.levelgen.densityfunction.DistanceMetric;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import org.spongepowered.asm.mixin.Final;
@@ -10,7 +11,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Restores the End "void rings" bug (MC-159283) on Minecraft 26.3.
+ * Restores the End "void rings" bug (MC-159283) on Minecraft 26.3 and later (26.4 at the time
+ * of writing).
  *
  * <p>Until 1.14.4/19w36a the main island density was computed in {@code EndIslandFunction} as
  * {@code 100 - Mth.sqrt(x * x + z * z) * 8}, where {@code x}/{@code z} are the section
@@ -31,6 +33,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * {@code end/islands.json}. Both sampling paths therefore keep the {@code NaN}: the scalar
  * path uses {@code Math.max} (NaN-propagating), and the bulk path writes the left buffer
  * first and only overwrites it when {@code right > left}, which is false for NaN.
+ *
+ * <p>This keeps the mod honest to the original error, but it only fires when the vanilla
+ * function is actually sampled. A datapack that replaces the End's noise settings never
+ * evaluates it, so {@code RandomStateMixin} independently forces the ring bands onto whatever
+ * {@code finalDensity} the loaded datapacks supply.
  */
 @Mixin(targets = "net.minecraft.world.level.levelgen.densityfunction.generator.DistanceToPointFunction$Sampler")
 public class DistanceToPointFunctionSamplerMixin {
@@ -56,10 +63,7 @@ public class DistanceToPointFunctionSamplerMixin {
 			return;
 		}
 
-		int sectionX = blockX / 8;
-		int sectionZ = blockZ / 8;
-
-		if (sectionX * sectionX + sectionZ * sectionZ < 0) {
+		if (EndRing.isVoid(blockX, blockZ)) {
 			cir.setReturnValue(Float.NaN);
 		}
 	}
