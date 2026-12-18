@@ -2,18 +2,18 @@
 
 **[English](README.md)** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-A Fabric mod that restores The End's "ring / circular void" terrain bug ([MC-159283](https://bugs.mojang.com/browse/MC/issues/MC-159283)) on Minecraft **26.4 (Deep Freeze)**.
+A Fabric mod that restores The End's "ring / circular void" terrain bug ([MC-159283](https://bugs.mojang.com/browse/MC/issues/MC-159283)) on Minecraft **26.4.1 (Deep Freeze hotfix)**.
 
-- Target: Minecraft 26.4
+- Target: Minecraft 26.4.1
 - Loader: Fabric Loader 0.20.1+
 - Java: 25+
-- Artifact: `ender-ring-restorer/build/libs/ender-ring-restorer-0.1.0+mc26.4.jar`
+- Artifact: `ender-ring-restorer/build/libs/ender-ring-restorer-0.1.0+mc26.4.1.jar`
 
 ---
 
 ## 1. Symptom
 
-Since 1.14.4 / 19w36a, The End has shown **concentric circular void bands** beyond roughly **370,720 blocks** from the origin: alternating rings of land and void, with the gap between rings shrinking as the radius grows. In 26.3 this bug was **accidentally fixed** (see section 3), and it is still fixed in 26.4. This mod brings it back using the **original code error**.
+Since 1.14.4 / 19w36a, The End has shown **concentric circular void bands** beyond roughly **370,720 blocks** from the origin: alternating rings of land and void, with the gap between rings shrinking as the radius grows. In 26.3 this bug was **accidentally fixed** (see section 3), and it is still fixed in 26.4.1. This mod brings it back using the **original code error**.
 
 ## 2. Cause
 
@@ -126,7 +126,7 @@ int sectionZ = blockZ / 8;
 return sectionX * sectionX + sectionZ * sectionZ < 0;
 ```
 
-When there is no overflow it returns 26.4's real distance unchanged, so **non-ring regions behave exactly like vanilla 26.4**.
+When there is no overflow it returns 26.4.1's real distance unchanged, so **non-ring regions behave exactly like vanilla 26.4.1**.
 
 #### Why inject the main island term instead of `end_outer_islands`?
 
@@ -140,7 +140,7 @@ When there is no overflow it returns 26.4's real distance unchanged, so **non-ri
 
 So the **main island term** (the left side of `max`) must become NaN. If you injected `end_outer_islands`, the NaN would be swallowed by the bulk path and no ring would appear.
 
-After that, NaN passes through `sub / clamp / slice / mul / max / add / lerp / blend_density / squeeze`, all of which preserve NaN (each verified against 26.4 decompiled bytecode), ending in `final_density = NaN`, classified as air.
+After that, NaN passes through `sub / clamp / slice / mul / max / add / lerp / blend_density / squeeze`, all of which preserve NaN (each verified against 26.4.1 decompiled bytecode), ending in `final_density = NaN`, classified as air.
 
 ### 5.2 `RandomStateMixin` — make the rings data-pack-proof
 
@@ -194,12 +194,12 @@ if (density > 0.0) return null;                    // solid → default block
 return fluidPicker.computeFluid(x, y, z).at(y);    // the End's fluid picker returns air
 ```
 
-`NaN > 0.0` is `false`, so the call falls through to the fluid picker and yields **air** — exactly what the original overflow produced. (Verified against 26.4 bytecode: `dcmpl` maps NaN to `-1`, so the `ifle` branch is taken. The noise-based aquifer behaves identically.)
+`NaN > 0.0` is `false`, so the call falls through to the fluid picker and yields **air** — exactly what the original overflow produced. (Verified against 26.4.1 bytecode: `dcmpl` maps NaN to `-1`, so the `ifle` branch is taken. The noise-based aquifer behaves identically.)
 
 ## 6. Installation
 
-1. Install **Fabric Loader 0.20.1+** (Minecraft 26.4) and **Java 25**.
-2. Put `ender-ring-restorer-0.1.0+mc26.4.jar` into `.minecraft/mods/`.
+1. Install **Fabric Loader 0.20.1+** (Minecraft 26.4.1) and **Java 25**.
+2. Put `ender-ring-restorer-0.1.0+mc26.4.1.jar` into `.minecraft/mods/`.
 3. Launch the game. Success is indicated by `Ender Ring Restorer loaded ...` in the log.
 
 ## 7. Usage & verification
@@ -244,19 +244,19 @@ To force the official Mojang CDNs instead, add `-PuseOfficialCdn`:
 
 26.3+ no longer ships obfuscated jars, so **no mappings or refmap are needed**; Mixin matches by literal names. The build was verified with `./gradlew build` on JDK 25.
 
-### 26.4 port notes
+### 26.4.1 port notes
 
-The 26.4 project uses the toolchain Fabric recommends in its [26.4 announcement](https://fabricmc.net/2026/12/08/264.html): **Loom 1.19.7**, **Gradle 9.8.0** and **Fabric Loader 0.20.1**. 26.4's modder-facing changes are concentrated in rendering, fluids, client registries, commands, block sounds and dispense behaviours. Its only world-generation change is retro-generating Sulfur and Ice Caves under old chunks, and the density-function pipeline is untouched:
+The 26.4.1 project uses the toolchain Fabric recommends for the 26.4 line ([26.4 announcement](https://fabricmc.net/2026/12/08/264.html)): **Loom 1.19.7**, **Gradle 9.8.0** and **Fabric Loader 0.20.1**. 26.4.1 is a hotfix for graphics-device crashes, Realms uploads and world resets, rain inside caves, hostile-mob spawning in older chunks and the post-effect FOV cap. It changes no world-generation or density-function code, and 26.4's own modder-facing changes (rendering, fluids, client registries, commands, block sounds, dispense behaviours) were outside this pipeline as well:
 
 - `DistanceToPointFunction$Sampler` still has the `x / y / z / metric` fields and `sampleValue`,
 - `RandomState#getSampler` still returns the compiled `DensitySampler`,
 - `DensitySampler` / `DensityBuffer` / `DensityVolume` / `SamplerContext` kept their signatures.
 
-Both injection points therefore carry over unchanged; only the toolchain, the `minecraft` / `fabricloader` dependency ranges and one repository rule moved. All of the above was re-verified against the 26.4 jar with `javap` rather than assumed.
+Both injection points therefore carry over unchanged; only the version constants moved. All of the above was re-verified against the 26.4.1 jar with `javap` rather than assumed.
 
-#### Repository rule for 26.4's Mojang builds
+#### Repository rule for the 26.4 line's Mojang builds
 
-26.4 ships Mojang-specific `-mojang` builds of LWJGL (`3.4.3-mojang`), lz4-java and JNA. Those artifacts exist only on Mojang's library repository and are absent from Maven Central, so `build.gradle` whitelists `org.lwjgl`, `at.yawk.lz4` and `net.java.dev.jna` on the (mirrored) Mojang repository. Every other third-party library still resolves from Maven Central, which preserves the reason the repository was restricted in the first place.
+26.4 introduced Mojang-specific `-mojang` builds of LWJGL (`3.4.3-mojang`), lz4-java and JNA, and 26.4.1 uses them too. Those artifacts exist only on Mojang's library repository and are absent from Maven Central, so `build.gradle` whitelists `org.lwjgl`, `at.yawk.lz4` and `net.java.dev.jna` on the (mirrored) Mojang repository. Every other third-party library still resolves from Maven Central, which preserves the reason the repository was restricted in the first place.
 
 ### Directory structure
 
@@ -289,3 +289,4 @@ src/main/resources/
 - [End Void Rings – MCDF Wiki](https://mcdf.wiki.gg/wiki/Java_Edition:End_Void_Rings)
 - [Fabric for Minecraft 26.4](https://fabricmc.net/2026/12/08/264.html)
 - [Minecraft: Java Edition 26.4](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4)
+- [Minecraft: Java Edition 26.4.1](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4-1)

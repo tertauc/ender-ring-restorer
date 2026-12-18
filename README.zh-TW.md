@@ -2,18 +2,18 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **[繁體中文](README.zh-TW.md)**
 
-在 Minecraft **26.4（Deep Freeze）** 上重現終界「星環 / 環形虛空」地形 bug（[MC-159283](https://bugs.mojang.com/browse/MC/issues/MC-159283)）的 Fabric mod。
+在 Minecraft **26.4.1（Deep Freeze 熱修）** 上重現終界「星環 / 環形虛空」地形 bug（[MC-159283](https://bugs.mojang.com/browse/MC/issues/MC-159283)）的 Fabric mod。
 
-- 目標版本：Minecraft 26.4
+- 目標版本：Minecraft 26.4.1
 - 載入器：Fabric Loader 0.20.1+
 - Java：25+
-- 產物：`ender-ring-restorer/build/libs/ender-ring-restorer-0.1.0+mc26.4.jar`
+- 產物：`ender-ring-restorer/build/libs/ender-ring-restorer-0.1.0+mc26.4.1.jar`
 
 ---
 
 ## 1. 現象
 
-自 1.14.4 / 19w36a 起，終界（The End）在距離原點約 **370,720 格**以外的地方開始出現**同心圓環狀的虛空帶**：一圈陸地、一圈虛空交替出現，環間距隨半徑增大而逐漸縮小。26.3 版本該 bug 被**意外修復**（修復方式見第 3 節），26.4 依舊保持修復狀態。本 mod 用**原本的程式錯誤**把它重新帶回來。
+自 1.14.4 / 19w36a 起，終界（The End）在距離原點約 **370,720 格**以外的地方開始出現**同心圓環狀的虛空帶**：一圈陸地、一圈虛空交替出現，環間距隨半徑增大而逐漸縮小。26.3 版本該 bug 被**意外修復**（修復方式見第 3 節），26.4.1 依舊保持修復狀態。本 mod 用**原本的程式錯誤**把它重新帶回來。
 
 ## 2. 成因
 
@@ -126,7 +126,7 @@ int sectionZ = blockZ / 8;
 return sectionX * sectionX + sectionZ * sectionZ < 0;
 ```
 
-不溢位時原樣返回 26.4 的真實距離，因此**非環帶區域與 26.4 原版表現完全一致**。
+不溢位時原樣返回 26.4.1 的真實距離，因此**非環帶區域與 26.4.1 原版表現完全一致**。
 
 #### 為什麼注入主島項，而不是 `end_outer_islands`？
 
@@ -140,7 +140,7 @@ return sectionX * sectionX + sectionZ * sectionZ < 0;
 
 所以必須讓**主島項**（`max` 的左側）變 NaN。若注入 `end_outer_islands`，NaN 會在批次路徑裡被吃掉，環帶根本不會出現。
 
-NaN 之後會依次穿過 `sub / clamp / slice / mul / max / add / lerp / blend_density / squeeze` 等運算子，這些運算子全部保持 NaN（已逐類核對 26.4 反編譯位元碼），最終 `final_density = NaN`，判定為空氣。
+NaN 之後會依次穿過 `sub / clamp / slice / mul / max / add / lerp / blend_density / squeeze` 等運算子，這些運算子全部保持 NaN（已逐類核對 26.4.1 反編譯位元碼），最終 `final_density = NaN`，判定為空氣。
 
 ### 5.2 `RandomStateMixin` —— 讓環帶免疫資料包
 
@@ -194,12 +194,12 @@ if (density > 0.0) return null;                    // 實心 → 預設方塊
 return fluidPicker.computeFluid(x, y, z).at(y);    // 終界流體拾取器返回空氣
 ```
 
-`NaN > 0.0` 為 `false`，於是落到流體拾取器，返回**空氣**——正是原本溢位所產生的結果。（已核對 26.4 位元碼：`dcmpl` 把 NaN 當作 `-1`，因此走 `ifle` 分支；基於雜訊的含水層行為一致。）
+`NaN > 0.0` 為 `false`，於是落到流體拾取器，返回**空氣**——正是原本溢位所產生的結果。（已核對 26.4.1 位元碼：`dcmpl` 把 NaN 當作 `-1`，因此走 `ifle` 分支；基於雜訊的含水層行為一致。）
 
 ## 6. 安裝
 
-1. 安裝 **Fabric Loader 0.20.1+**（Minecraft 26.4）與 **Java 25**。
-2. 把 `ender-ring-restorer-0.1.0+mc26.4.jar` 放進 `.minecraft/mods/`。
+1. 安裝 **Fabric Loader 0.20.1+**（Minecraft 26.4.1）與 **Java 25**。
+2. 把 `ender-ring-restorer-0.1.0+mc26.4.1.jar` 放進 `.minecraft/mods/`。
 3. 啟動遊戲。日誌出現 `Ender Ring Restorer loaded ...` 即成功。
 
 ## 7. 使用與驗證
@@ -244,19 +244,19 @@ return fluidPicker.computeFluid(x, y, z).at(y);    // 終界流體拾取器返�
 
 26.3+ 不再發布混淆 jar，因此**不需要對應與 refmap**，Mixin 直接用字面名比對即可。建置已在 JDK 25 上用 `./gradlew build` 驗證通過。
 
-### 26.4 移植說明
+### 26.4.1 移植說明
 
-26.4 專案採用 Fabric 在 [26.4 公告](https://fabricmc.net/2026/12/08/264.html) 中推薦的工具鏈：**Loom 1.19.7**、**Gradle 9.8.0**、**Fabric Loader 0.20.1**。26.4 面向 mod 開發者的變更集中在渲染、流體、用戶端註冊表、指令、方塊音效與發射器行為；世界生成方面唯一的變更是為舊區塊下方補生成硫磺洞與冰洞，密度函數管線沒有變動：
+26.4.1 專案沿用 Fabric 為 26.4 系列推薦的工具鏈（[26.4 公告](https://fabricmc.net/2026/12/08/264.html)）：**Loom 1.19.7**、**Gradle 9.8.0**、**Fabric Loader 0.20.1**。26.4.1 是針對圖形裝置崩潰、Realms 上傳與世界重置、洞穴內下雨、舊區塊敵對生物生成以及藥水效果後 FOV 上限的熱修；它沒有改動任何世界生成或密度函數程式碼，26.4 自身的 mod 側變更（渲染、流體、用戶端註冊表、指令、方塊音效、發射器行為）同樣不在該管線內：
 
 - `DistanceToPointFunction$Sampler` 的 `x / y / z / metric` 欄位與 `sampleValue` 仍在，
 - `RandomState#getSampler` 仍回傳編譯後的 `DensitySampler`，
 - `DensitySampler` / `DensityBuffer` / `DensityVolume` / `SamplerContext` 的簽章保持不變。
 
-因此兩個注入點原樣沿用，只調整了工具鏈、`minecraft` / `fabricloader` 的依賴範圍以及一條倉庫規則。上述結論均用 `javap` 針對 26.4 的 jar 重新核對，而非憑假設。
+因此兩個注入點原樣沿用，只變動了版本常數。上述結論均用 `javap` 針對 26.4.1 的 jar 重新核對，而非憑假設。
 
-#### 26.4 的 Mojang 定製包與倉庫規則
+#### 26.4 系列的 Mojang 定製包與倉庫規則
 
-26.4 使用了 Mojang 定製的 `-mojang` 版本 LWJGL（`3.4.3-mojang`）、lz4-java 與 JNA。這些產物只發布在 Mojang 的函式庫倉庫，Maven Central 上並不存在，因此 `build.gradle` 在（鏡像後的）Mojang 倉庫上放行了 `org.lwjgl`、`at.yawk.lz4` 和 `net.java.dev.jna`。其餘第三方函式庫仍全部走 Maven Central，保留了當初限制該倉庫的初衷。
+26.4 引入了 Mojang 定製的 `-mojang` 版本 LWJGL（`3.4.3-mojang`）、lz4-java 與 JNA，26.4.1 繼續使用它們。這些產物只發布在 Mojang 的函式庫倉庫，Maven Central 上並不存在，因此 `build.gradle` 在（鏡像後的）Mojang 倉庫上放行了 `org.lwjgl`、`at.yawk.lz4` 和 `net.java.dev.jna`。其餘第三方函式庫仍全部走 Maven Central，保留了當初限制該倉庫的初衷。
 
 ### 目錄結構
 
@@ -289,3 +289,4 @@ src/main/resources/
 - [End Void Rings – MCDF Wiki](https://mcdf.wiki.gg/wiki/Java_Edition:End_Void_Rings)
 - [Fabric for Minecraft 26.4](https://fabricmc.net/2026/12/08/264.html)
 - [Minecraft: Java Edition 26.4](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4)
+- [Minecraft: Java Edition 26.4.1](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4-1)

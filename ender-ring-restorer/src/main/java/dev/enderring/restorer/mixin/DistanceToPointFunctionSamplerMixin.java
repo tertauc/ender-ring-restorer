@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Restores the End "void rings" bug (MC-159283) on Minecraft 26.3 and later (26.4 at the time
+ * Restores the End "void rings" bug (MC-159283) on Minecraft 26.3 and later (26.4.1 at the time
  * of writing).
  *
  * <p>Until 1.14.4/19w36a the main island density was computed in {@code EndIslandFunction} as
